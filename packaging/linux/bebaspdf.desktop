@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=BebasPDF
+GenericName=Penampil & Editor PDF
+Comment=Lihat, edit, dan konversi PDF secara gratis
+Exec=/opt/bebaspdf/BebasPDF %F
+Icon=bebaspdf
+Terminal=false
+Categories=Office;Viewer;Graphics;
+MimeType=application/pdf;
+Keywords=pdf;viewer;editor;converter;word;excel;powerpoint;
