@@ -1,0 +1,100 @@
+# Membangun installer BebasPDF untuk Windows, Linux, dan macOS secara otomatis
+# di GitHub Actions (gratis untuk repositori publik).
+# Hasil bisa diunduh di tab "Actions" -> run terbaru -> bagian "Artifacts".
+# Jika Anda membuat tag seperti v1.0.0, installer juga dilampirkan ke halaman Release.
+name: Build installer
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            name: windows
+          - os: ubuntu-22.04        # versi lama agar kompatibel dengan lebih banyak distro
+            name: linux
+          - os: macos-14            # Apple Silicon (arm64)
+            name: macos-arm64
+          - os: macos-15-intel      # Intel (x86_64)
+            name: macos-intel
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Pasang dependensi sistem (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libegl1 libgl1 libxkbcommon-x11-0 libxcb-cursor0 \
+            libxcb-icccm4 libxcb-keysyms1 libxcb-shape0 libreoffice-writer \
+            libreoffice-calc libreoffice-impress
+
+      - name: Pasang dependensi Python
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements-dev.txt
+
+      - name: Jalankan tes
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: python -m pytest -q tests
+
+      - name: Buat ikon
+        run: python packaging/make_icons.py
+
+      - name: PyInstaller
+        run: pyinstaller packaging/bebaspdf.spec --noconfirm
+
+      - name: Uji hasil build (CLI)
+        shell: bash
+        run: |
+          python -c "from tests.test_core import make_pdf; make_pdf('cek.pdf')"
+          if [ "$RUNNER_OS" = "macOS" ]; then BIN=dist/BebasPDF.app/Contents/MacOS/BebasPDF;
+          elif [ "$RUNNER_OS" = "Windows" ]; then BIN=dist/BebasPDF/BebasPDF.exe;
+          else BIN=dist/BebasPDF/BebasPDF; fi
+          "$BIN" convert cek.pdf --to xlsx -o cek_out
+          "$BIN" convert cek.pdf --to pptx -o cek_out
+          ls cek_out
+
+      - name: Installer Windows (Inno Setup)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          choco install innosetup -y --no-progress
+          $v = python -c "import bebaspdf; print(bebaspdf.__version__)"
+          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" "/DAppVersion=$v" packaging\windows\bebaspdf.iss
+          Compress-Archive -Path dist\BebasPDF -DestinationPath "release\BebasPDF-$v-windows-portable.zip"
+
+      - name: Paket Linux (.deb + .tar.gz)
+        if: runner.os == 'Linux'
+        run: bash packaging/linux/build_deb.sh
+
+      - name: Paket macOS (.dmg)
+        if: runner.os == 'macOS'
+        run: bash packaging/macos/build_dmg.sh
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BebasPDF-${{ matrix.name }}
+          path: release/*
+
+      - name: Lampirkan ke GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: release/*
