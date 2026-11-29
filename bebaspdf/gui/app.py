@@ -37,4 +37,9 @@ def run(argv=None) -> int:
     for arg in argv[1:]:
         if os.path.isfile(arg):
             win.open_path(os.path.abspath(arg))
-    return app.exec()
+    code = app.exec()
+    # Hapus jendela secara eksplisit sebelum interpreter dimatikan agar Qt tidak
+    # crash saat keluar (urutan penghapusan objek Qt oleh Python tidak menentu).
+    import shiboken6
+    shiboken6.delete(win)
+    return code
